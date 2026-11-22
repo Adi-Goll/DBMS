@@ -26,6 +26,13 @@ func init() {
 
 type BNode []byte
 
+type BTree struct{
+	root uint64
+	get func(uint64) []byte
+	new func([]byte) uint64
+	del func(uint64)
+}
+
 func (node BNode) btype() uint16 {
 	return binary.LittleEndian.Uint16(node[0:2])
 }
@@ -144,4 +151,89 @@ func nodeLookupLE(node BNode, key []byte) uint16{
 		}
 	}
 	return i-1
+}
+
+func nodeSplit2(left BNode, right BNode, old BNode){
+	assert(old.nkeys() >= 2)
+
+	nleft := old.nkeys() / 2
+
+	left_bytes := func() uint16 {
+		return 4+8*nleft + 2*nleft + old.getOffset(nleft)
+	}
+	
+	for left_bytes() > BTREE_PAGE_SIZE {
+		nleft--
+	}
+	assert(nleft >= 1)
+
+	right_bytes := func() uint16{
+		return old.nbytes() - left_bytes() + 4
+	}
+	for right_bytes() > BTREE_PAGE_SIZE {
+		nleft++
+	}
+	assert(nleft < old.nkeys())
+
+	nright := old.nkeys() - nleft
+
+	left.setHeader(old.btype(), nleft)
+	right.setHeader(old.btype(), nright)
+	nodeAppendRange(left, old, 0, 0, nleft)
+	nodeAppendRange(right, old, 0, nleft, nright)
+
+	assert(right.nbytes() <= BTREE_PAGE_SIZE)
+}
+
+func nodeSplit3(old BNode) (uint16, [3]BNode){
+	if old.nbytes() <= BTREE_PAGE_SIZE {
+		old = old[:BTREE_PAGE_SIZE]
+		return 1, [3]BNode{old} 
+	}
+	left := BNode(make([]byte, 2*BTREE_PAGE_SIZE))
+	right := BNode(make([]byte, BTREE_PAGE_SIZE))
+	nodeSplit2(left, right, old)
+	if left.nbytes() <= BTREE_PAGE_SIZE{
+		left = left[:BTREE_PAGE_SIZE]
+		return 2, [3]BNode{left, right}
+	}
+	leftleft := BNode(make([]byte, BTREE_PAGE_SIZE))
+	middle := BNode(make([]byte, BTREE_PAGE_SIZE))
+	nodeSplit2(leftleft, middle, left)
+	assert(leftleft.nbytes() <= BTREE_PAGE_SIZE)
+	return 3, [3]BNode{leftleft, middle, right}
+}
+
+func nodeReplaceKidN(
+	tree *BTree, new BNode, old BNode, idx uint16,
+	kids ...BNode,
+) {
+	inc := uint16(len(kids))
+	new.setHeader(BNODE_NODE, old.nkeys()+inc-1)
+	nodeAppendRange(new, old, 0, 0, idx)
+	for i, node := range kids {
+		nodeAppendKV(new, idx+uint16(i), tree.new(node), node.getKey(0), nil)
+	}
+	nodeAppendRange(new, old, idx+inc, idx+1, old.nkeys()-(idx+1))
+}
+
+
+func treeInsert(tree *BTree, node BNode, key []byte, val []byte) BNode{
+	new := BNode(make([]byte, 2*BTREE_PAGE_SIZE))
+
+	idx := nodeLookupLE(node, key)
+	switch node.btype(){
+	case BNODE_LEAF:
+		if bytes.Equal(key, node.getKey(idx)) {
+			leafUpdate(new, node, idx, key, val)
+		} else {
+			leafInsert(new, node, idx+1, key, val)
+		}
+	case BNODE_NODE:
+		kptr := node.getPtr(idx)
+		knode := treeInsert(tree, tree.get(kptr), key, val)
+		nsplit, split := nodeSplit3(knode)
+		tree.del(kptr)
+		nodeReplaceKidN(tree, new, node, idx, split[:nsplit]...)
+	}
 }
