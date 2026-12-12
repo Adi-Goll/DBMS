@@ -1,0 +1,95 @@
+# Make sure to check the documentation at https://goreleaser.com
+
+# The lines below are called `modelines`. See `:help modeline`
+# Feel free to remove those if you don't want/need to use them.
+# yaml-language-server: $schema=https://goreleaser.com/static/schema.json
+# vim: set ts=2 sw=2 tw=0 fo=cnqoj
+#
+# This is a library, so a release ships no binaries: it publishes a reproducible
+# source tarball, its SBOM (syft), a checksum file covering both, and a keyless
+# cosign signature over that checksum.
+#
+# Local test:  goreleaser release --snapshot --clean --skip=sign  (needs syft on
+#              PATH). --skip=sign is required, not optional: snapshot mode does
+#              NOT skip the signs block, and keyless cosign then blocks on an
+#              interactive OIDC device flow until it times out.
+# CI:          a release workflow must install syft + cosign and grant
+#              `id-token: write` for keyless signing.
+
+version: 2
+# Consider pinning your project name:
+# GoReleaser will attempt to resolve the project name with this precedence:
+#  1. explicit project_name — wins
+#  2. git remote / release repo name — beats go.mod
+#  3. go.mod module basename — used when there's no remote
+#  4. directory name — never observed; go.mod took precedence over it even with no remote
+# project_name: PIN_YOUR_PROJECT_HERE
+
+before:
+  hooks:
+    - go mod tidy
+
+# A library has no binaries to build.
+builds:
+  - skip: true
+
+# The source tarball is the release artifact, auditable without a clone.
+source:
+  enabled: true
+  name_template: "{{ .ProjectName }}_{{ .Version }}_source"
+
+# SBOM via syft (goreleaser's default SBOM generator) for the source tree's full
+# module dependency graph.
+sboms:
+  - id: source
+    artifacts: source
+
+# checksums.txt covers every artifact: the source tarball and its SBOM.
+checksum:
+  name_template: "checksums.txt"
+
+# Keyless cosign signature over the checksum. Because the checksum covers the
+# source tarball and its SBOM, this one signature makes both verifiable. Needs
+# cosign and id-token; skip it locally with --skip=sign (see the header).
+signs:
+  - cmd: cosign
+    signature: "${artifact}.sigstore.json"
+    args:
+      - sign-blob
+      - "--bundle=${signature}"
+      - "${artifact}"
+      - "--yes"
+    artifacts: checksum
+    output: true
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+
+release:
+  footer: |
+    ## Verifying this release
+
+    ```bash
+    # 1. cosign signature over the checksum file (identity = the release workflow).
+    cosign verify-blob \
+      --bundle checksums.txt.sigstore.json \
+      --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+      --certificate-identity 'https://github.com/{{ .Env.GITHUB_REPOSITORY }}/.github/workflows/release.yml@refs/tags/{{ .Tag }}' \
+      checksums.txt
+
+    # 2. hash every downloaded artifact against the now-trusted checksums.
+    shasum -a 256 --ignore-missing -c checksums.txt
+
+    # 3. GitHub build provenance for the source tarball.
+    gh attestation verify {{ .ProjectName }}_{{ .Version }}_source.tar.gz --repo {{ .Env.GITHUB_REPOSITORY }}
+    ```
+
+    The source tree's SBOM (SPDX-2.3) is
+    `{{ .ProjectName }}_{{ .Version }}_source.tar.gz.sbom.json`.
+
+    ---
+    Released by [GoReleaser](https://github.com/goreleaser/goreleaser).
