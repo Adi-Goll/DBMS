@@ -2,8 +2,8 @@
 
 ## Set up the Tools
 
-The repository pins its developer tools in `.mise.toml`. Install
-[mise](https://mise.jdx.dev/getting-started.html), then from the repository root:
+This repo pins its dev tools in `.mise.toml`. Install
+[mise](https://mise.jdx.dev/getting-started.html), then from the top of the repo:
 
 ```sh
 mise trust     # allow this repository's .mise.toml
@@ -11,9 +11,9 @@ mise install   # Go and every tool the checks below use
 vale sync      # download the Vale packages named in .vale.ini
 ```
 
-Activate mise in your shell (`mise activate`, see the mise docs) to put these tools on your
-`PATH`, or prefix commands with `mise exec --`. The tools track `latest`, and mise keeps a
-version you already have, so run `mise upgrade` to update them.
+Run `mise activate` in your shell (see the mise docs) to put these tools on your `PATH`, or
+prefix commands with `mise exec --`. The tools track `latest`, but mise keeps a version you
+have, so run `mise upgrade` to get new ones.
 
 ## Run the Checks
 
@@ -34,22 +34,23 @@ version you already have, so run `mise upgrade` to update them.
 | `vale <file>.md`         | Lint the prose of a Markdown file                                 |
 | `mise run check`         | Check the `goreleaser` configuration                              |
 
-`_proptest/` has its own module, and its leading underscore keeps the root module's `./...`
-patterns out of it, so `test` and `lint` never run the property tests. Run `proptest` and
+`_proptest/` has its own `go.mod`, and the `_` at the start of its name keeps the root
+`./...` patterns out of it, so `test` and `lint` skip the tests there. Run `proptest` and
 `proptest:lint` too.
 
-Before opening a pull request, run `test`, `lint`, `proptest`, `proptest:lint`, and `tidy`,
-and commit any changes `tidy` makes. CI runs the same checks, plus mutation testing on the
-lines a pull request changes. CI does not run the `lint:` tasks or Vale, so run the matching
+Before you open a pull request, run `test`, `lint`, `proptest`, `proptest:lint`, and `tidy`,
+and commit any changes `tidy` makes. CI runs the same checks, plus `mutago` on the lines a
+pull request changes. CI does not run the `lint:` tasks or Vale, so run the matching
 one yourself when you change Markdown, a script, or a workflow.
 
 ## Write Commit Messages
 
-Start the subject with the area of the code it changes, then an imperative description:
+Start the subject with the part of the code it changes, then what it does, phrased as a
+command:
 `dbms: free replaced pages after a split`. Use the body to explain what changed and why.
 
 ## Release
 
-Maintainers release from a clean, pushed `main` with `bin/release.sh vX.Y.Z`. The script
-signs the tag with `git tag -s`, so it needs a tag-signing key set up in Git. Pushing the
-tag runs the release workflow, which publishes a signed source tarball and its SBOM.
+To cut a release, run `bin/release.sh vX.Y.Z` from a clean, pushed `main`. The script
+signs the tag with `git tag -s`, so set up a key for signing tags in Git first. The tag push
+starts the release workflow, which posts a signed source tarball and its SBOM.
