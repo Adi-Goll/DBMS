@@ -1,0 +1,56 @@
+# The global ~/.gitignore ignores .gitignore files; keep this one tracked.
+!/.gitignore
+
+# Go — https://github.com/github/gitignore/blob/main/Go.gitignore
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+
+# Build and release output (bin/ also holds the committed release and mutation scripts)
+/bin/*
+!/bin/release.sh
+!/bin/mutate.sh
+dist/
+
+# Editors and OS
+.idea/
+*.iws
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+.DS_Store
+
+# Tooling debris
+cover.html
+lint.txt
+.env
+
+# rapid writes a reproducer here when a property fails; a local artifact, not a fixture.
+testdata/rapid/
+*/testdata/rapid/
+
+# mutago reports.
+mutago-report.html
+mutago-agentic.json
+mutago-gitlab.json
+mutago-summary.json
+# bin/mutate.sh runs mutago here.
+.mutate.*/
+
+# Rumdl markdown linter cache
+.rumdl_cache
+
+# Vale: `vale sync` downloads packages (and their vocabularies) into .vale/styles.
+# Only the repo's own Local* vocabularies are committed.
+.vale/styles/*
+!.vale/styles/config/
+.vale/styles/config/*
+!.vale/styles/config/vocabularies/
+.vale/styles/config/vocabularies/*
+!.vale/styles/config/vocabularies/Local*/
