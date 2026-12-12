@@ -1,0 +1,76 @@
+[tools]
+go = "latest"
+golangci-lint = "latest"
+goreleaser = "latest"
+"github:gotestyourself/gotestsum" = "latest"
+# supply-chain tooling: syft generates the SBOM, cosign signs the checksum.
+syft = "latest"
+cosign = "latest"
+# Mutation testing. Needs a Go 1.26+ toolchain to run, which the `go = "latest"` above gives.
+"go:github.com/quality-gates/mutago/v2/cmd/mutago" = "latest"
+# vale-cli/alex and proselint packages require vale >= 3.28.1.
+vale = "latest"
+
+[tasks.build]
+description = "Build all packages"
+run = "go build ./..."
+
+[tasks.sbom]
+description = "Build the source tarball + SBOM locally (goreleaser snapshot; signing skipped)"
+run = "goreleaser release --snapshot --clean --skip=sign"
+
+[tasks.check]
+description = "Validate the goreleaser configuration"
+run = "goreleaser check"
+
+[tasks.test]
+description = "Run all go tests using gotestsum"
+run = "gotestsum ./..."
+
+[tasks."test:watch"]
+description = "Run all go tests in watch mode"
+run = "gotestsum --watch -- -v ./..."
+
+[tasks.coverage]
+description = "Run tests with race detection and coverage"
+run = "go test -race -coverprofile=coverage.out -covermode=atomic ./... -v -cover"
+
+[tasks.tidy]
+description = "Run go mod tidy in the root and property-test modules"
+run = ["go mod tidy", "cd _proptest && go mod tidy"]
+
+[tasks.lint]
+description = "Run golangci-lint"
+run = "golangci-lint run ./..."
+
+[tasks.fmt]
+description = "Run golangci-lint fmt"
+run = "golangci-lint fmt"
+
+# _proptest/ is a module of its own, and its leading underscore keeps the root module's
+# ./... patterns out of it, so `test` and `lint` above never reach it. These tasks and the
+# Property tests workflow are the only things that run and lint it.
+[tasks.proptest]
+description = "Check the properties, with more attempts than rapid's default"
+dir = "_proptest"
+run = "go test ./... -rapid.checks=1000"
+
+[tasks."proptest:lint"]
+description = "Lint the property-test module"
+dir = "_proptest"
+run = "golangci-lint run ./..."
+
+# bin/mutate.sh runs each mutant against the root package's tests and the properties,
+# not only the mutated package's own tests; see its header for why.
+[tasks.mutate]
+description = "Mutate the root package"
+run = "bin/mutate.sh --quiet --no-diffs"
+
+[tasks."mutate:diff"]
+description = "Mutate only the lines this branch changed (usage: mise run mutate:diff [base])"
+usage = 'arg "[base]" default="origin/main" help="git revision to diff against"'
+run = "bin/mutate.sh --git-diff-lines --git-diff-base=\"${usage_base}\" --quiet"
+
+[tasks."mutate:survivors"]
+description = "Write mutago-agentic.json listing the mutants no test killed"
+run = "bin/mutate.sh --quiet --no-diffs --logger-agentic-json"
