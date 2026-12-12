@@ -1,0 +1,25 @@
+# Mutation testing configuration.
+#
+# Mutation testing answers a question coverage cannot: not "was this line executed?" but
+# "would any test have noticed if it behaved differently?". A surviving mutant marks a line the
+# suite runs without checking.
+#
+# A score is still a metric, and writing tests to satisfy one is its own failure. Read
+# survivors as a prompt — is this behaviour worth pinning, or is the mutant indifferent? —
+# rather than as a list of tests to add. Thresholds, if any, live in the .mise.toml task and
+# the workflow that name the scope, not here.
+#
+# Only the root package is mutated. bin/mutate.sh also runs the property tests in _proptest/
+# (a module of its own) against every mutant, so a mutant only a property kills still counts
+# as killed.
+# mutago's default skips a source file unless a test file named after it exists. bPlus.go
+# is tested through kv_internal_test.go and bplus_internal_test.go, and bin/mutate.sh runs
+# every test against every mutant anyway, so the default would leave the tree code unmutated.
+skip_without_test: false
+exclude_dirs:
+# The property-test module; mutating test code says nothing.
+- _proptest
+# The release helper, which the suite does not exercise at all.
+- bin
+ignore_source_lines:
+- "// Code generated"
