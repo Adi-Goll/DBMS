@@ -1,3 +1,3 @@
-module godb
+module github.com/Adi-Goll/DBMS
 
-go 1.15
+go 1.26.0
