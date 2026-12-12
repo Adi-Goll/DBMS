@@ -10,6 +10,11 @@ cosign = "latest"
 "go:github.com/quality-gates/mutago/v2/cmd/mutago" = "latest"
 # vale-cli/alex and proselint packages require vale >= 3.28.1.
 vale = "latest"
+# Markdown, shell-script, and workflow linters for the files .rumdl.toml, .shellcheckrc,
+# and .github/workflows configure.
+rumdl = "latest"
+shellcheck = "latest"
+actionlint = "latest"
 
 [tasks.build]
 description = "Build all packages"
@@ -42,6 +47,18 @@ run = ["go mod tidy", "cd _proptest && go mod tidy"]
 [tasks.lint]
 description = "Run golangci-lint"
 run = "golangci-lint run ./..."
+
+[tasks."lint:md"]
+description = "Lint Markdown with rumdl"
+run = "rumdl check ."
+
+[tasks."lint:sh"]
+description = "Lint the shell scripts in bin/ with shellcheck"
+run = "shellcheck bin/*.sh"
+
+[tasks."lint:actions"]
+description = "Lint the GitHub Actions workflows with actionlint"
+run = "actionlint"
 
 [tasks.fmt]
 description = "Run golangci-lint fmt"
