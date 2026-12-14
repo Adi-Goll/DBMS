@@ -259,19 +259,23 @@ func treeInsert(tree *BTree, node BNode, key []byte, val []byte) BNode {
 	return newNode
 }
 
-//nolint:revive,unused // unused-parameter and unused: stub until delete is implemented
 func leafDelete(newNode BNode, old BNode, idx uint16) {
-	panic("leafDelete: not implemented")
+	newNode.setHeader(BNodeLeaf, old.nkeys()-1)
+	nodeAppendRange(newNode, old, 0, 0, idx)
+	nodeAppendRange(newNode, old, idx, idx+1, old.nkeys()-idx-1)
 }
 
-//nolint:revive,unused // unused-parameter and unused: stub until delete is implemented
 func nodeMerge(newNode BNode, left BNode, right BNode) {
-	panic("nodeMerge: not implemented")
+	newNode.setHeader(left.btype(), left.nkeys()+right.nkeys())
+	nodeAppendRange(newNode, left, 0, 0, left.nkeys())
+	nodeAppendRange(newNode, right, left.nkeys(), 0, right.nkeys())
 }
 
-//nolint:revive,unused // unused-parameter and unused: stub until delete is implemented
 func nodeReplace2Kid(newNode BNode, old BNode, idx uint16, ptr uint64, key []byte) {
-	panic("nodeReplace2Kid: not implemented")
+	newNode.setHeader(old.btype(), old.nkeys()-1)
+	nodeAppendRange(newNode, old, 0, 0, idx)
+	nodeAppendKV(newNode, idx, ptr, key, nil)
+	nodeAppendRange(newNode, old, idx+1, idx+2, old.nkeys()-idx-2)
 }
 
 //nolint:unused // called only by nodeDelete, whose delete path is unfinished
@@ -298,7 +302,17 @@ func shouldMerge(
 	return 0, BNode{}
 }
 
-//nolint:revive,unused // unused-parameter and unused: stub until delete is implemented
 func treeDelete(tree *BTree, node BNode, key []byte) BNode {
-	panic("treeDelete: not implemented")
+	lookupResult := nodeLookupLE(node, key)
+	if node.btype() == BNodeLeaf {
+		if bytes.Equal(node.getKey(lookupResult), key) {
+			replacementLeaf := BNode(make([]byte, BTreePageSize))
+			leafDelete(replacementLeaf, node, lookupResult)
+			return replacementLeaf
+		} else {
+			return BNode{}
+		}
+	} else {
+		return nodeDelete(tree, node, lookupResult, key)
+	}
 }

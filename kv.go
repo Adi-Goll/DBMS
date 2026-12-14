@@ -64,7 +64,32 @@ func (tree *BTree) Insert(key []byte, val []byte) error {
 	return nil
 }
 
-//nolint:unused // delete path is unfinished; BTree.Delete will call it
+func (tree *BTree) Delete(key []byte) (bool, error) {
+	const op = "dbms.BTree.Delete"
+	if err := checklimit(key, nil); err != nil {
+		return false, &Error{Op: op, Err: err}
+	}
+
+	if tree.root == 0 {
+		return false, nil
+	}
+
+	replacementBytes := treeDelete(tree, tree.get(tree.root), key)
+	if len(replacementBytes) == 0 {
+		return false, nil
+	}
+
+	tree.del(tree.root)
+
+	if replacementBytes.btype() == BNodeNode && replacementBytes.nkeys() == 1 {
+		tree.root = replacementBytes.getPtr(0)
+	} else {
+		tree.root = tree.new(replacementBytes)
+	}
+
+	return true, nil
+}
+
 func nodeDelete(tree *BTree, node BNode, idx uint16, key []byte) BNode {
 	kptr := node.getPtr(idx)
 	updated := treeDelete(tree, tree.get(kptr), key)
@@ -78,14 +103,14 @@ func nodeDelete(tree *BTree, node BNode, idx uint16, key []byte) BNode {
 	switch {
 	case mergeDir < 0:
 		merged := BNode(make([]byte, BTreePageSize))
-		nodeMerge(merged, updated, sibling)
+		nodeMerge(merged, sibling, updated)
 		tree.del(node.getPtr(idx - 1))
 		nodeReplace2Kid(newNode, node, idx-1, tree.new(merged), merged.getKey(0))
 	case mergeDir > 0:
 		merged := BNode(make([]byte, BTreePageSize))
 		nodeMerge(merged, updated, sibling)
 		tree.del(node.getPtr(idx + 1))
-		nodeReplace2Kid(newNode, node, idx+1, tree.new(merged), merged.getKey(0))
+		nodeReplace2Kid(newNode, node, idx, tree.new(merged), merged.getKey(0))
 	case mergeDir == 0 && updated.nkeys() == 0:
 		assert(node.nkeys() == 1 && idx == 0)
 		newNode.setHeader(BNodeNode, 0)
