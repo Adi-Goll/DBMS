@@ -11,6 +11,70 @@ type KV struct {
 	Path string
 	fd   int
 	tree BTree
+
+	mmap struct {
+		total  int
+		chunks [][]byte
+	}
+
+	page struct {
+		flushed uint64
+		temp    [][]byte
+	}
+}
+
+func (db *KV) pageAppend(node []byte) uint64 {
+	ptr := db.page.flushed + uint64(len(db.page.temp))
+	db.page.temp = append(db.page.temp, node)
+	return ptr
+}
+
+func writePages(db *KV) error {
+	size := (int(db.page.flushed) + len(db.page.temp)) * BTreePageSize
+	if err := extendMmap(db, size); err != nil {
+		return err
+	}
+	offset := int64(db.page.flushed * BTreePageSize)
+	if _, err := unix.Pwritev(db.fd, db.page.temp, offset); err != nil {
+		return err
+	}
+
+	db.page.flushed += uint64(len(db.page.temp))
+	db.page.temp = db.page.temp[:0]
+	return nil
+}
+
+func (db *KV) pageRead(ptr uint64) []byte {
+	start := uint64(0)
+	for _, chunk := range db.mmap.chunks {
+		end := start + uint64(len(chunk))/BTreePageSize
+		if ptr < end {
+			offset := BTreePageSize * (ptr - start)
+			return chunk[offset : offset+BTreePageSize]
+		}
+		start = end
+	}
+	panic("bad ptr")
+}
+
+func extendMmap(db *KV, size int) error {
+	if size <= db.mmap.total {
+		return nil
+	}
+	alloc := max(db.mmap.total, 64<<20)
+	for db.mmap.total+alloc < size {
+		alloc *= 2
+	}
+	chunk, err := syscall.Mmap(
+		db.fd, int64(db.mmap.total), alloc,
+		syscall.PROT_READ, syscall.MAP_SHARED,
+	)
+	if err != nil {
+		return fmt.Errorf("mmap: %w", err)
+	}
+	db.mmap.total += alloc
+	db.mmap.chunks = append(db.mmap.chunks, chunk)
+	return nil
 }
 
 func updateFile(db *KV) error {
@@ -29,7 +93,12 @@ func updateFile(db *KV) error {
 	return syscall.Fsync(db.fd)
 }
 
-func (db *KV) Open() error
+func (db *KV) Open() error {
+	db.tree.get = db.pageRead
+	db.tree.new = db.pageAppend
+	db.tree.del = func(uint64) {}
+
+}
 
 func (db *KV) Get(key []byte) ([]byte, bool) {
 	return db.tree.Get(key)
