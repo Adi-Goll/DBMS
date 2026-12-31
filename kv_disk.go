@@ -1,6 +1,7 @@
 package dbms
 
 import (
+	"bytes"
 	"encoding/binary"
 	"fmt"
 	"os"
@@ -11,9 +12,10 @@ import (
 const DB_SIG = "BuildYourOwnDB06"
 
 type KV struct {
-	Path string
-	fd   int
-	tree BTree
+	Path   string
+	fd     int
+	tree   BTree
+	failed bool
 
 	mmap struct {
 		total  int
@@ -100,7 +102,7 @@ func (db *KV) Open() error {
 	db.tree.get = db.pageRead
 	db.tree.new = db.pageAppend
 	db.tree.del = func(uint64) {}
-
+	return nil
 }
 
 func (db *KV) Get(key []byte) ([]byte, bool) {
@@ -108,10 +110,11 @@ func (db *KV) Get(key []byte) ([]byte, bool) {
 }
 
 func (db *KV) Set(key []byte, val []byte) error {
+	meta := saveMeta(db)
 	if err := db.tree.Insert(key, val); err != nil {
 		return err
 	}
-	return updateFile(db)
+	return updateOrRevert(db, meta)
 }
 
 func (db *KV) Del(key []byte) (bool, error) {
@@ -151,15 +154,30 @@ func saveMeta(db *KV) []byte {
 	return data[:]
 }
 
-func loadMeta(db *KV, data []byte)
+func loadMeta(db *KV, data []byte) error {
+	if len(data) < 32 {
+		return fmt.Errorf("metadata too short: got %d bytes, need at least 32", len(data))
+	}
+	if !bytes.Equal(data[:16], []byte(DB_SIG)) {
+		return fmt.Errorf("invalid database signature")
+	}
+	db.tree.root = binary.LittleEndian.Uint64(data[16:24])
+	db.page.flushed = binary.LittleEndian.Uint64(data[24:32])
+	return nil
+}
 
 func readRoot(db *KV, fileSize int64) error {
 	if fileSize == 0 {
 		db.page.flushed = 1
 		return nil
 	}
+	if fileSize < 32 {
+		return fmt.Errorf("database file too short: %d bytes", fileSize)
+	}
 	data := db.mmap.chunks[0]
-	loadMeta(db, data)
+	if err := loadMeta(db, data); err != nil {
+		return err
+	}
 	// page verification
 
 	return nil
@@ -170,4 +188,25 @@ func updateRoot(db *KV) error {
 		return fmt.Errorf("write meta page: %w", err)
 	}
 	return nil
+}
+
+func updateOrRevert(db *KV, meta []byte) error {
+	if db.failed {
+		// write and fsync previous meta page
+		if _, err := syscall.Pwrite(db.fd, meta, 0); err != nil {
+			return fmt.Errorf("write meta page: %w", err)
+		}
+		if err := syscall.Fsync(db.fd); err != nil {
+			return fmt.Errorf("sync restored metadata: %w", err)
+		}
+		db.failed = false
+	}
+	err := updateFile(db)
+
+	if err != nil {
+		db.failed = true
+		loadMeta(db, meta)
+		db.page.temp = db.page.temp[:0]
+	}
+	return err
 }
