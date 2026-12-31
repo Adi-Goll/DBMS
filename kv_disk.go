@@ -1,11 +1,14 @@
 package dbms
 
 import (
+	"encoding/binary"
 	"fmt"
 	"os"
 	"path"
 	"syscall"
 )
+
+const DB_SIG = "BuildYourOwnDB06"
 
 type KV struct {
 	Path string
@@ -138,4 +141,33 @@ func createFileSync(file string) (int, error) {
 		return -1, fmt.Errorf("fsync directory: %w", err)
 	}
 	return fd, nil
+}
+
+func saveMeta(db *KV) []byte {
+	var data [32]byte
+	copy(data[:16], []byte(DB_SIG))
+	binary.LittleEndian.PutUint64(data[16:], db.tree.root)
+	binary.LittleEndian.PutUint64(data[24:], db.page.flushed)
+	return data[:]
+}
+
+func loadMeta(db *KV, data []byte)
+
+func readRoot(db *KV, fileSize int64) error {
+	if fileSize == 0 {
+		db.page.flushed = 1
+		return nil
+	}
+	data := db.mmap.chunks[0]
+	loadMeta(db, data)
+	// page verification
+
+	return nil
+}
+
+func updateRoot(db *KV) error {
+	if _, err := syscall.Pwrite(db.fd, saveMeta(db), 0); err != nil {
+		return fmt.Errorf("write meta page: %w", err)
+	}
+	return nil
 }
