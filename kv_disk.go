@@ -118,11 +118,12 @@ func (db *KV) Set(key []byte, val []byte) error {
 }
 
 func (db *KV) Del(key []byte) (bool, error) {
+	meta := saveMeta(db)
 	deleted, err := db.tree.Delete(key)
 	if err != nil {
 		return false, err
 	}
-	return deleted, updateFile(db)
+	return deleted, updateOrRevert(db, meta)
 }
 
 func createFileSync(file string) (int, error) {
